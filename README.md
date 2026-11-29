@@ -504,6 +504,8 @@ Die Anmeldung (`/login`) läuft über Kurzname und ein eigenes Web-Token pro Bed
 
 ## Mitmachen
 
+Hilft euch der Server, freuen wir uns über einen ⭐ oben rechts auf der Seite: So finden ihn andere ACMP-Admins leichter. Noch mehr hilft uns eine kurze Rückmeldung als [Issue](https://github.com/Herzog-GmbH/acmp-mcp/issues): wofür ihr ihn nutzt und was euch fehlt.
+
 Issues und Pull Requests sind willkommen. Bitte in Issues **keine** Logs mit Hostnamen, IPs, Benutzernamen, Keys oder Tokens posten, sondern vorher schwärzen.
 
 ## Lizenz
