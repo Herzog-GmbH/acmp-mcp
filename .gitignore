@@ -2,6 +2,7 @@
 config.local.json
 config.local.json.*
 secrets.local.json
+db-tools.local.json
 *.secret.json
 *.pw
 

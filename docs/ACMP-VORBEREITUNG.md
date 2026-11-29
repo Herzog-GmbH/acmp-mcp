@@ -38,6 +38,8 @@ Für diese Tools braucht der Server Lesezugriff auf die ACMP-SQL-Datenbank:
 - `grant-db-readonly.sql` anpassen und als SQL-Admin ausführen. Es gibt dem Maschinenkonto des ACMP-Servers `db_datareader`.
 - In `config.local.json` den Abschnitt `db.connectionString` setzen.
 
+Eigene Abfragen als Tools: `db-tools.local.example.json` im Installationsordner nach `db-tools.local.json` kopieren, anpassen, Dienst neu starten. Die Datei übersteht Updates; Regeln und Format stehen in der README unter „Eigene DB-Tools“.
+
 ### Client Commands direkt schreiben (CC-Writer)
 Die Public API kann Client Commands starten, aber nicht anlegen. Der CC-Writer legt sie deshalb als **Entwurf** direkt in der ACMP-Datenbank an. Eigene Entwürfe gibt er auf Wunsch frei (`acmp_cc_release`), und er sortiert Commands in Ordner (`acmp_cc_move`, `acmp_cc_add_folder`, `acmp_cc_update_folder`). Lesen (`acmp_cc_decode`, `acmp_cc_catalog`, `acmp_cc_folders`) geht schon mit den DB-Report-Tools, dafür braucht es nichts weiter.
 

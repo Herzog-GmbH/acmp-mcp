@@ -1,0 +1,15 @@
+[
+  {
+    "name": "local_clients_je_domaene",
+    "description": "Beispiel fuer ein eigenes DB-Tool: aktive Clients je Domaene. Mit 'domain' nur diese Domaene, dann auch mit allen Rechnernamen in einer Zeile.",
+    "args": [
+      {
+        "name": "domain",
+        "kind": "string",
+        "required": false,
+        "description": "Optional: nur diese Domaene (genauer Name aus der Spalte Domaene)."
+      }
+    ],
+    "sql": "SELECT cl.COMPUTERDOMAIN AS Domaene, COUNT(*) AS Clients, CASE WHEN @domain IS NULL THEN NULL ELSE STRING_AGG(CAST(cl.COMPUTERNAME AS nvarchar(max)), ', ') WITHIN GROUP (ORDER BY cl.COMPUTERNAME) END AS Rechner FROM CLT_CLIENTS_TABLE cl WHERE cl.IsRetired = 0 AND (@domain IS NULL OR cl.COMPUTERDOMAIN = @domain) GROUP BY cl.COMPUTERDOMAIN ORDER BY COUNT(*) DESC"
+  }
+]

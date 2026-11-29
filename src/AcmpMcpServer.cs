@@ -40,6 +40,8 @@ static partial class AcmpMcp
     static AcmpJobs JOBS;           // Dauerauftraege (Jobs an Containern) lesen: acmp_jobs, acmp_get_jobs
     static AcmpOpenItems OPEN;      // gemeinsame Liste "Offene Punkte" (offene-punkte.json): acmp_open_items, acmp_open_item_set, Dashboard
     static JArray DbToolDefs;  // nicht inline initialisieren (laeuft sonst im .cctor vor dem AssemblyResolve-Handler)
+    const string DbToolsLocalFile = "db-tools.local.json";  // eigene DB-Tools, vom Installer nie angefasst (Eintraege mit "_local": true in DbToolDefs)
+    const int SwSearchDefault = 500, SwSearchMax = 5000;    // acmp_software_search: Standard- und Hoechstzahl Zeilen
     static JArray ApiToolDefs; // datengetriebene API-Tools aus api-tools.json (Public-API-Kommandos ohne Recompile)
     static string ApiKey;
     static Dictionary<string, string> ApiKeyUsers;   // Bearer-Key -> Antragsteller-Name (Identitaet je Bediener)
@@ -446,6 +448,8 @@ static partial class AcmpMcp
             (ACTIVITY.BrakeActive ? "GEZOGEN - Schreib-Tools gesperrt" : "aus") + ". Schreib-Tools wirken sofort (keine Vier-Augen-Freigabe mehr).");
         if (cfg["approval"] != null)
             Log("Hinweis: config.local.json hat noch eine approval-Section. Gelesen werden daraus nur publicUrl, requester und approvers (als Web-Zugang); install.ps1 stellt auf web um.");
+        // Erst jetzt, wenn alle eingebauten Tools feststehen: eigene Tools duerfen keinen eingebauten Namen belegen.
+        if (DB.Enabled) LoadLocalDbTools(cfgDir);
 
         System.Net.IPAddress ip;
         bool loopback = (bind == "127.0.0.1" || bind == "localhost" || bind == "::1");
@@ -1167,8 +1171,11 @@ static partial class AcmpMcp
 
         var swSearchProps = new JObject();
         swSearchProps["name"] = Prop("string", "Software-Name oder Teilstring (z.B. 'Chrome', 'PuTTY'). Pflicht.");
+        swSearchProps["limit"] = Prop("integer", "Optional: Hoechstzahl Zeilen, 1-" + SwSearchMax + ", Standard " + SwSearchDefault + ".");
+        swSearchProps["summary"] = Prop("boolean", "Optional: true = eine Zeile je Software-Name mit Anzahl Clients, Versionen (mit Anzahl) und allen Rechnernamen kommagetrennt. Fuer weit verteilte Software (Office, Browser, 7-Zip) die bessere Wahl.");
         tools.Add(Tool("acmp_software_search",
-            "Findet alle Clients, auf denen eine Software installiert ist, inkl. Version (Inventar). Read-only DB.",
+            "Findet alle Clients, auf denen eine Software installiert ist, inkl. Version (Inventar). Standard eine Zeile je Client und Software (bis " + SwSearchDefault + ", mit limit bis " + SwSearchMax + "); " +
+            "summary=true fasst je Software zusammen. Die erste Zeile der Antwort sagt, ob gekuerzt wurde. Read-only DB.",
             swSearchProps, new[] { "name" }));
 
         // --- Datengetriebene DB-Report-Tools aus db-tools.json ---
@@ -1184,7 +1191,8 @@ static partial class AcmpMcp
                     props[an] = Prop(kind == "int" ? "integer" : "string", (string)arg["description"]);
                     if (arg["required"] != null && (bool)arg["required"]) req.Add(an);
                 }
-            tools.Add(Tool((string)d["name"], (string)d["description"] + " (read-only DB)", props, req.ToArray()));
+            bool own = d["_local"] != null && d["_local"].Type == JTokenType.Boolean && (bool)d["_local"];
+            tools.Add(Tool((string)d["name"], (string)d["description"] + (own ? " (read-only DB, eigenes Tool aus " + DbToolsLocalFile + ")" : " (read-only DB)"), props, req.ToArray()));
         }
 
         // --- Datengetriebene API-Tools aus api-tools.json ---
@@ -2010,6 +2018,78 @@ static partial class AcmpMcp
         var r = new JObject(); r["tools"] = tools; return r;
     }
 
+    // Eigene DB-Tools aus db-tools.local.json (gleiches Format wie db-tools.json). Die Datei liegt im Installationsordner
+    // neben db-tools.json; install.ps1 und update-admin.ps1 fassen sie nicht an, sie uebersteht also Updates.
+    // Regeln: name aus A-Z a-z 0-9 _ - (bis 64 Zeichen), description Pflicht, sql nur lesend (AcmpDb.CheckReadOnlySql),
+    // args wie in db-tools.json. Gleicher Name wie in db-tools.json = ersetzt dieses Tool; Name eines eingebauten Tools = abgelehnt.
+    // acmp_ ist fuer mitgelieferte Tools reserviert, damit ein spaeteres Update nie mit einem eigenen Tool kollidiert.
+    // Fehlerhafte Eintraege werden einzeln abgelehnt (server.log), der Rest laedt trotzdem.
+    static void LoadLocalDbTools(string dir)
+    {
+        string file = Path.Combine(dir, DbToolsLocalFile);
+        if (!File.Exists(file)) return;
+        JArray local;
+        try { local = JArray.Parse(File.ReadAllText(file)); }
+        catch (Exception ex) { Log(DbToolsLocalFile + " Fehler: " + ex.Message + " - eigene DB-Tools NICHT geladen"); return; }
+
+        // Tools aus db-tools.json darf man ersetzen, alle anderen (eingebaut, api-tools.json) nicht
+        var shipped = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < DbToolDefs.Count; i++) { string sn = JStr(DbToolDefs[i]["name"]); if (sn != null) shipped[sn] = i; }
+        var builtin = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (JObject t in (JArray)ToolsList()["tools"]) { string tn = JStr(t["name"]); if (tn != null && !shipped.ContainsKey(tn)) builtin.Add(tn); }
+        }
+        catch (Exception ex) { Log(DbToolsLocalFile + ": Tool-Liste nicht lesbar (" + ex.Message + ") - eigene DB-Tools NICHT geladen"); return; }
+
+        int added = 0, replaced = 0, rejected = 0;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (JToken tok in local)
+        {
+            JObject d = tok as JObject;
+            string n = d != null ? JStr(d["name"]) : null;
+            string why;
+            if (d == null) why = "kein JSON-Objekt";
+            else if (string.IsNullOrEmpty(n) || !System.Text.RegularExpressions.Regex.IsMatch(n, "^[A-Za-z0-9_-]{1,64}$")) why = "name fehlt oder ungueltig (erlaubt: A-Z a-z 0-9 _ -, bis 64 Zeichen)";
+            else if (string.IsNullOrEmpty(JStr(d["description"]))) why = "description fehlt";
+            else if (!seen.Add(n)) why = "Name kommt doppelt vor";
+            else if (builtin.Contains(n)) why = "Name gehoert einem eingebauten Tool";
+            else if (n.StartsWith("acmp_", StringComparison.OrdinalIgnoreCase) && !shipped.ContainsKey(n))
+                why = "acmp_ ist fuer mitgelieferte Tools reserviert (eigene z.B. local_...); mit acmp_ nur, um ein Tool aus db-tools.json zu ersetzen";
+            else why = AcmpDb.CheckReadOnlySql(JStr(d["sql"])) ?? CheckDbToolArgs(d["args"]);
+            if (why != null) { rejected++; Log(DbToolsLocalFile + ": '" + (n ?? "?") + "' abgelehnt: " + why); continue; }
+            d["_local"] = true;
+            int idx;
+            if (shipped.TryGetValue(n, out idx)) { DbToolDefs[idx] = d; replaced++; Log(DbToolsLocalFile + ": '" + n + "' ersetzt das gleichnamige Tool aus db-tools.json"); }
+            else { DbToolDefs.Add(d); added++; }
+        }
+        Log("Eigene DB-Tools aus " + DbToolsLocalFile + ": " + added + " neu, " + replaced + " ersetzt, " + rejected + " abgelehnt");
+    }
+
+    static string JStr(JToken t) { return t != null && t.Type == JTokenType.String ? (string)t : null; }
+
+    // args eines DB-Tools: fehlt oder Liste von { name, kind (client|int|string), required (true/false), default, description }
+    static string CheckDbToolArgs(JToken args)
+    {
+        if (args == null || args.Type == JTokenType.Null) return null;
+        if (args.Type != JTokenType.Array) return "args muss eine Liste sein";
+        foreach (JToken at in (JArray)args)
+        {
+            JObject ad = at as JObject;
+            if (ad == null) return "args: Eintrag ist kein JSON-Objekt";
+            string an = JStr(ad["name"]);
+            if (an == null || !System.Text.RegularExpressions.Regex.IsMatch(an, "^[A-Za-z_][A-Za-z0-9_]{0,63}$")) return "args: name fehlt oder ungueltig (wird zum SQL-Parameter @name)";
+            string kind = ad["kind"] != null && ad["kind"].Type != JTokenType.Null ? JStr(ad["kind"]) : "string";
+            if (kind != "client" && kind != "int" && kind != "string") return "args '" + an + "': kind muss client, int oder string sein";
+            if (ad["required"] != null && ad["required"].Type != JTokenType.Boolean) return "args '" + an + "': required muss true oder false sein";
+            // sonst scheitert (string)arg["description"] in ToolsList bei JEDEM tools/list, nicht nur bei diesem Tool
+            if (ad["description"] != null && ad["description"].Type != JTokenType.Null && ad["description"].Type != JTokenType.String) return "args '" + an + "': description muss Text sein";
+            JToken dv = ad["default"];
+            if (dv != null && dv.Type != JTokenType.Null && dv.Type != JTokenType.String && dv.Type != JTokenType.Integer) return "args '" + an + "': default muss Text oder Zahl sein";
+        }
+        return null;
+    }
+
     // ACMP-Version "Major.Minor.Patch" aus GetACMPServerInfo (fuer die Kompatibilitaetspruefung des CC-Writers)
     static string AcmpVersionString()
     {
@@ -2726,7 +2806,18 @@ static partial class AcmpMcp
         {
             RequireDb();
             string nm = (string)a["name"]; if (string.IsNullOrEmpty(nm)) throw new Exception("name fehlt");
-            return JsonResult(DB.SoftwareSearch(nm));
+            int lim = SwSearchDefault;
+            if (a["limit"] != null && a["limit"].Type != JTokenType.Null && !int.TryParse(a["limit"].ToString(), out lim))
+                throw new Exception("limit muss eine Zahl sein (1-" + SwSearchMax + ")");
+            lim = Math.Max(1, Math.Min(SwSearchMax, lim));
+            bool sum = a["summary"] != null && (a["summary"].Type == JTokenType.Boolean ? (bool)a["summary"] : string.Equals(a["summary"].ToString(), "true", StringComparison.OrdinalIgnoreCase));
+            // eine Zeile mehr holen: so sehen wir, ob gekuerzt wurde, und sagen es in der ersten Zeile
+            JArray rows = sum ? DB.SoftwareSearchSummary(nm, lim + 1) : DB.SoftwareSearch(nm, lim + 1);
+            if (rows.Count <= lim) return JsonResult(rows);
+            rows.RemoveAt(rows.Count - 1);
+            return TextOut("[" + rows.Count + " Zeilen, GEKUERZT: es gibt weitere Treffer. " +
+                (lim < SwSearchMax ? "limit erhoehen (bis " + SwSearchMax + ")" + (sum ? "" : " oder summary=true nutzen") : (sum ? "Suchbegriff genauer fassen" : "summary=true nutzen oder Suchbegriff genauer fassen")) +
+                "]\n" + rows.ToString(Formatting.Indented));
         }
         if (name == "acmp_get_contacts") return Respond(CONN.Call("GetContactList", 1, ""), a);
         if (name == "acmp_get_companies") return Respond(CONN.Call("GetCompanyList", 1, ""), a);

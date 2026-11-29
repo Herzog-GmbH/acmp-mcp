@@ -6,7 +6,7 @@
 
 [![Getestet mit ACMP 6.9 und 6.10](https://img.shields.io/badge/getestet%20mit-ACMP%206.9%20%7C%206.10-0067b8)](#kompatibilität)
 [![MCP Streamable HTTP](https://img.shields.io/badge/MCP-Streamable%20HTTP-6f42c1)](https://modelcontextprotocol.io/)
-[![179 Tools](https://img.shields.io/badge/Tools-179-2ea44f)](#tools)
+[![180 Tools](https://img.shields.io/badge/Tools-180-2ea44f)](#tools)
 [![Aktivitätsprotokoll und Notbremse](https://img.shields.io/badge/Protokoll-Notbremse-e36209)](#weboberfläche)
 <br>
 [![Windows Server](https://img.shields.io/badge/Plattform-Windows%20Server-0078d4)](#kompatibilität)
@@ -179,7 +179,7 @@ Bis Version 1 landeten Schreib-, Ausführ- und Löschbefehle als Antrag auf eine
 
 ## Tools
 
-179 Tools in 12 Bereichen. Ein Klick auf einen Bereich zeigt alle Tools mit ihrer Wirkung:
+180 Tools in 12 Bereichen, dazu eure eigenen DB-Tools ([unten](#eigene-db-tools)). Ein Klick auf einen Bereich zeigt alle Tools mit ihrer Wirkung:
 
 🟢 liest · 🟡 schreibt (wirkt sofort, steht im Protokoll) · 🔴 führt aus oder löscht (kritisch). 🟡 und 🔴 sperrt die Notbremse.
 
@@ -238,7 +238,7 @@ Welche Tools etwas ändern, zeigt auch `/settings`. Manche Tools brauchen eine o
 
 | | Tool | Zweck |
 |---|---|---|
-| 🟢 | `acmp_get_software`, `acmp_software_inventory` *(DB)*, `acmp_software_search` *(DB)* | installierte Software je Rechner und Suche („Wo ist 7-Zip drauf?“) |
+| 🟢 | `acmp_get_software`, `acmp_software_inventory` *(DB)*, `acmp_software_search` *(DB)* | installierte Software je Rechner und Suche („Wo ist 7-Zip drauf?“). Die Suche liefert bis 500 Zeilen, mit `limit` bis 5000; `summary: true` fasst je Software zusammen: Anzahl Clients, Versionen mit Anzahl und alle Rechnernamen in einer Zeile |
 | 🟢 | `acmp_outdated_software` *(DB)* | veraltete Software |
 | 🟢 | `acmp_missing_updates`, `acmp_failed_updates` *(beide DB)* | fehlende und fehlgeschlagene Windows-Updates |
 | 🟢 | `acmp_wum_declined` *(DB)* | abgelehnte Windows-Updates mit Kommentar und betroffenen Clients, mit `scope: "open"` die offenen Kandidaten |
@@ -276,7 +276,7 @@ Die Public API kann Managed Software nicht verteilen. Die Schreib-Tools gehören
 </details>
 
 <details>
-<summary><b>Jobs &amp; Ausführen</b> · 20 Tools · Daueraufträge prüfen, schalten und anlegen, Schritt-Protokoll, Wartungsfenster, Agentenplaner, PowerShell als SYSTEM 🔴</summary>
+<summary><b>Jobs &amp; Ausführen</b> · 21 Tools · Daueraufträge prüfen, schalten und anlegen, Schritt-Protokoll, Wartungsfenster, Agentenplaner, PowerShell als SYSTEM 🔴</summary>
 
 | | Tool | Zweck |
 |---|---|---|
@@ -289,6 +289,7 @@ Die Public API kann Managed Software nicht verteilen. Die Schreib-Tools gehören
 | 🔴 | `acmp_job_delete` *(JW)* | Daueraufträge löschen wie in der Konsole, Job-Historie und Job-Vorlage bleiben; einmalige Jobs wie „Löschen“ im Job-Monitor |
 | 🔴 | `acmp_job_create` *(JW)* | Client Command (ohne Parameter) als Dauerauftrag an einem Container anlegen |
 | 🟢 | `acmp_job_log` *(DB)* | Schritt-Protokoll eines Client-Command-Laufs: jeder Schritt mit Ergebnis, Dauer und Meldungen |
+| 🟢 | `acmp_job_subitems` *(DB)* | Teilschritte der Job-Läufe wie „Untergeordnete Log-Elemente“ in der Konsole, mit Fehlermeldung im Klartext und Fehlerart (vorübergehend oder echter Fehler), z. B. bei Windows-Update-Jobs |
 | 🟡 | `acmp_maintenance_window_create` *(JW)* | Wartungsprofil (Zeitfenster je Wochentag) anlegen wie in der Konsole |
 | 🔴 | `acmp_maintenance_window_assign`, `acmp_maintenance_window_delete` *(JW)* | Wartungsprofil einem Container zuordnen oder entziehen, ungenutztes Profil löschen |
 | 🔴 | `acmp_agent_template_assign` *(JW)* | Agentenplaner-Vorlage einem Container zuordnen oder entziehen |
@@ -424,7 +425,18 @@ Vorhandene Versionen ändert der MCP nicht, löschen geht nur für das ganze Skr
 
 </details>
 
-Beispiel-Prompts stehen in [`docs/USAGE.md`](docs/USAGE.md). Neue native Kommandos ergänzt ihr deklarativ in `api-tools.json`, neue SQL-Reports in `db-tools.json`. Beides braucht kein Neu-Kompilieren.
+Beispiel-Prompts stehen in [`docs/USAGE.md`](docs/USAGE.md). Neue native Kommandos ergänzt ihr deklarativ in `api-tools.json`, ohne Neu-Kompilieren.
+
+### Eigene DB-Tools
+
+Eigene SQL-Abfragen legt ihr als Tools in `db-tools.local.json` im Installationsordner ab (gleiches Format wie `db-tools.json`, Vorlage: [`db-tools.local.example.json`](db-tools.local.example.json)). Die Datei fasst ein Update nicht an, `db-tools.json` dagegen wird bei jedem Update überschrieben. Nach dem Ändern den Dienst neu starten; `server.log` zeigt, welche Tools geladen oder abgelehnt wurden. Regeln:
+
+- Nur lesende Abfragen: `sql` beginnt mit `SELECT` oder `WITH`, ohne Schreib- oder Systembefehle (auch kein `INTO`) und ohne `/* */`-Kommentare (`--` geht). Sie laufen über dieselbe Leseverbindung wie die übrigen DB-Tools (`db.connectionString`) und zusätzlich in einer Transaktion, die danach immer zurückgerollt wird.
+- Namen mit `acmp_` sind für mitgelieferte Tools reserviert, nehmt z. B. `local_…`. Trägt ein eigenes Tool den Namen eines Tools aus `db-tools.json`, ersetzt es dieses (steht beim Start im Log).
+- Parameter (`args`) wie in `db-tools.json`: `kind` ist `string`, `int` oder `client` (Computername oder ClientId, wird zur ClientId aufgelöst), im SQL als `@name`.
+- Fragt keine Tabellen mit Kennwörtern oder Schlüsseln ab: Was ein Tool liefert, liest die KI mit.
+
+Findet `install.ps1` beim Update in der bisherigen `db-tools.json` Tools, die der neue Stand nicht kennt, sichert es die Datei vorher (`db-tools.json.bak-<Zeit>`) und nennt die Namen. Eigene Einträge daraus gehören in `db-tools.local.json`.
 
 ## Weboberfläche
 

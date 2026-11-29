@@ -34,6 +34,8 @@ zeigt typische Formulierungen pro Bereich. **Lesen** ist gefahrlos; **Schreiben/
 - „Zeig mir die Assets / das Inventar." → **GetAssetList**
 - „Welche CPU/RAM/Festplatten hat Asset Z?" → GetCPU / GetMemory / GetHardDrives …
 - „Welche Software ist auf … installiert?" → GetSoftware
+- „Auf welchen Rechnern ist 7-Zip, und in welcher Version?" → `acmp_software_search` (eine Zeile je Rechner, bis 500, mit `limit` bis 5000)
+- „Wie viele Rechner haben Office, mit welchen Versionen? Bitte je Produkt eine Zeile." → `acmp_software_search` mit `summary: true` (Anzahl, Versionen mit Anzahl, Rechnernamen kommagetrennt)
 - „Schick mir den Bericht ‚…‘ jetzt als PDF." → `acmp_send_report` (nur an Domains aus `reports.allowedMailDomains`); hängt die Mail, zeigt `acmp_mail_queue` den Grund
 - „Ist das Oktober-Update überall drauf?" → `acmp_os_builds` (Build mit Revision je Client)
 - „Wo läuft der Dienst ‚Spooler‘ noch auf Servern?" → `acmp_services_search`

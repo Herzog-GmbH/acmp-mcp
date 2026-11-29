@@ -82,12 +82,31 @@ icacls $InstallDir /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:
 Write-Ok "$InstallDir (Inhalte nur fuer Administratoren und SYSTEM - dort liegen spaeter Zugangsdaten)"
 $sameDir = (Resolve-Path $repo).Path.TrimEnd('\') -eq (Resolve-Path $InstallDir).Path.TrimEnd('\')
 if (-not $sameDir) {
-  foreach ($f in "api-tools.json","db-tools.json","config.example.json","grant-db-readonly.sql","grant-cc-writer.sql","grant-kiosk-writer.sql","grant-wum-writer.sql","grant-unix-writer.sql","grant-cf-params.sql","grant-jobs-writer.sql","grant-jobs-writer2.sql","grant-wum-rings.sql","grant-container-filter.sql","grant-msw-writer.sql","grant-luecken-writer.sql","wizard-lib.ps1","add-user.ps1","update-admin.ps1","uninstall-admin.ps1","setup-admin.ps1","set-network-admin.ps1","setup-cc-writer.ps1","setup-kiosk-writer.ps1","setup-extra-writers.ps1","renew-web-tokens.ps1") {
+  # Eigene Eintraege in der bisherigen db-tools.json gingen beim Kopieren verloren: vorher sichern und nennen.
+  # Eigene DB-Tools gehoeren nach db-tools.local.json, die fasst der Installer nie an.
+  $oldDb = Join-Path $InstallDir "db-tools.json"
+  if (Test-Path $oldDb) {
+    $bak = "$oldDb.bak-" + (Get-Date -Format "yyyyMMdd_HHmmss")
+    try {
+      $newNames = @(); foreach ($t in (Get-Content (Join-Path $repo "db-tools.json") -Raw | ConvertFrom-Json)) { $newNames += $t.name }
+      $own = @();      foreach ($t in (Get-Content $oldDb -Raw | ConvertFrom-Json)) { if ($newNames -notcontains $t.name) { $own += $t.name } }
+      if ($own.Count -gt 0) {
+        Copy-Item $oldDb $bak
+        Write-Hint ("db-tools.json enthielt Tools, die der neue Stand nicht kennt: " + ($own -join ", "))
+        Write-Info "Gesichert als $(Split-Path $bak -Leaf). Eigene Tools gehoeren nach db-tools.local.json (Vorlage: db-tools.local.example.json), die bleibt bei Updates erhalten."
+      }
+    } catch {
+      Copy-Item $oldDb $bak
+      Write-Hint "Bisherige db-tools.json nicht lesbar ($($_.Exception.Message)), gesichert als $(Split-Path $bak -Leaf)."
+    }
+  }
+  foreach ($f in "api-tools.json","db-tools.json","db-tools.local.example.json","config.example.json","grant-db-readonly.sql","grant-cc-writer.sql","grant-kiosk-writer.sql","grant-wum-writer.sql","grant-unix-writer.sql","grant-cf-params.sql","grant-jobs-writer.sql","grant-jobs-writer2.sql","grant-wum-rings.sql","grant-container-filter.sql","grant-msw-writer.sql","grant-luecken-writer.sql","wizard-lib.ps1","add-user.ps1","update-admin.ps1","uninstall-admin.ps1","setup-admin.ps1","set-network-admin.ps1","setup-cc-writer.ps1","setup-kiosk-writer.ps1","setup-extra-writers.ps1","renew-web-tokens.ps1") {
     Copy-Item (Join-Path $repo $f) $InstallDir -Force
   }
   New-Item -ItemType Directory -Force (Join-Path $InstallDir "docs") | Out-Null
   Copy-Item (Join-Path $repo "docs\*.md") (Join-Path $InstallDir "docs") -Force
 }
+if (Test-Path (Join-Path $InstallDir "db-tools.local.json")) { Write-Ok "db-tools.local.json (eigene DB-Tools) bleibt unveraendert" }
 # Normale Benutzer: Ordner auflisten + Start-Skripte lesen (damit sie sich per UAC selbst erhoehen koennen).
 # Config, Secrets, Logs und EXEs bleiben nur fuer Administratoren/SYSTEM lesbar.
 icacls $InstallDir /grant "*S-1-5-32-545:(RX)" | Out-Null

@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/Herzog-GmbH/acmp-mcp",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/Herzog-GmbH/acmp-mcp/releases/download/mcpb-v1.2.0/acmp-mcp-1.2.0.mcpb",
-      "fileSha256": "42b170422f81a5a59128c5bed4949add73c96c996f7878ca5912c6455dfd2616",
+      "identifier": "https://github.com/Herzog-GmbH/acmp-mcp/releases/download/mcpb-v1.3.0/acmp-mcp-1.3.0.mcpb",
+      "fileSha256": "572773eda2159833d80c1f6239811fba270db352a40b52efdbacf1ad50ab0b5a",
       "transport": {
         "type": "stdio"
       }

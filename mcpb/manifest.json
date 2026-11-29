@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "acmp-mcp",
   "display_name": "ACMP-MCP-Server",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Aagon ACMP für die KI: Clients, Inventar, Schwachstellen, Windows-Updates, Managed Software, Jobs, Tickets und Assets, mit Aktivitätsprotokoll und Notbremse für alles, was etwas verändert.",
   "long_description": "Verbindet Claude Desktop mit eurem **ACMP-MCP-Server** für die Public API von **Aagon ACMP**. Ihr fragt in normaler Sprache, zum Beispiel „Welche Rechner waren seit 30 Tagen offline?“, und die KI holt sich die Antwort direkt aus ACMP.\n\n**Diese Erweiterung ist nur die Verbindung.** Den Server selbst richtet ihr einmal auf dem ACMP-Server ein (`install.ps1`, siehe README im Repo). Am Ende zeigt der Assistent die Server-Adresse und euren persönlichen API-Key, beides tragt ihr hier in den Einstellungen ein. Weitere Kolleg:innen bekommen ihren Key über `add-user.ps1` oder die Seite `/onboarding` des Servers.\n\n**Aktivitätsprotokoll und Notbremse:** Lesen und Schreiben wirken sofort, vorher zeigt die KI eine Vorschau (`dryRun`). Jede Schreib-, Ausführ- und Löschaktion steht im Aktivitätsprotokoll des Servers, und die Notbremse auf seiner Weboberfläche sperrt alle Schreib-Tools auf einen Klick. (Ab Server-Version 2, vorher gab es eine Vier-Augen-Freigabe.)\n\n**Sicherheit:** Der API-Key wird im Schlüsselbund des Betriebssystems gespeichert. Der Server bringt kein TLS mit; im LAN beschränkt ihr per Firewall die Quell-Subnetze, über Netzgrenzen hinweg gehört ein TLS-Proxy oder VPN davor. Für HTTPS mit interner Zertifizierungsstelle kann das Stammzertifikat in den Einstellungen hinterlegt werden.\n\nKein Produkt der Aagon GmbH. ACMP und AESB sind Marken der Aagon GmbH.",
   "author": {
