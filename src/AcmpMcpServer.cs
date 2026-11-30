@@ -25,6 +25,13 @@ static partial class AcmpMcp
     static readonly object PoolLock = new object();
     static Dictionary<string, JObject> AcmpIdentities;    // identityId -> Secret-Eintrag (aus secrets.local.json)
     static readonly Dictionary<string, string> RequesterToIdentity = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    static string SecretsPath;                             // secrets.local.json; aendert sie sich, wird sie beim naechsten Pro-User-Aufruf neu gelesen
+    static DateTime SecretsStamp = DateTime.MinValue;
+    // Fehlgeschlagene Pro-User-Anmeldung: erst nach PoolRetryMinutes neu versuchen. SICS zaehlt jede abgelehnte Anmeldung
+    // als "Invalid attempt" der Adresse 127.0.0.1 - davon soll der Operator-Zugang nicht betroffen werden.
+    static readonly Dictionary<string, DateTime> PoolRetryAt = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, string> PoolFailInfo = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    const int PoolRetryMinutes = 10;
     static string ConnHost, AcmpSrvName, AcmpSrvId;       // fuer Pro-User-Verbindungen
     static AcmpDb DB;
     static AcmpActivity ACTIVITY;   // Aktivitaetsprotokoll und Notbremse (seit 22.10.2026 statt der Vier-Augen-Freigabe)
@@ -2188,17 +2195,8 @@ static partial class AcmpMcp
     static void LoadAcmpIdentities(string cfgDir, JObject mcp, string defaultRequester)
     {
         AcmpIdentities = new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase);
-        string secPath = Path.Combine(cfgDir, "secrets.local.json");
-        if (File.Exists(secPath))
-        {
-            try
-            {
-                JObject sroot = JObject.Parse(File.ReadAllText(secPath));
-                JObject su = sroot["acmpUsers"] as JObject;
-                if (su != null) foreach (JProperty p in su.Properties()) AcmpIdentities[p.Name] = (JObject)p.Value;
-            }
-            catch (Exception ex) { Log("secrets.local.json Fehler: " + ex.Message); }
-        }
+        SecretsPath = Path.Combine(cfgDir, "secrets.local.json");
+        LoadSecrets();
         // requester -> identityId mappen (mcp.users[].acmpUser/acmpDomain, plus optionaler Default fuer den Legacy-Key)
         if (mcp != null)
         {
@@ -2215,6 +2213,108 @@ static partial class AcmpMcp
                 }
         }
         Log("ACMP-Identitaeten: " + AcmpIdentities.Count + " Secret(s), " + RequesterToIdentity.Count + " Requester-Mapping(s).");
+    }
+
+    // secrets.local.json (neu) einlesen. Gespeicherte Tokens laufen in ACMP ab -> beim Laden darauf hinweisen.
+    static bool LoadSecrets()
+    {
+        var ids = new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase);
+        DateTime stamp = DateTime.MinValue;
+        if (File.Exists(SecretsPath))
+        {
+            try
+            {
+                stamp = File.GetLastWriteTimeUtc(SecretsPath);
+                JObject sroot = JObject.Parse(File.ReadAllText(SecretsPath));
+                JObject su = sroot["acmpUsers"] as JObject;
+                if (su != null) foreach (JProperty p in su.Properties()) { JObject e = p.Value as JObject; if (e != null) ids[p.Name] = e; }
+            }
+            catch (Exception ex) { Log("secrets.local.json Fehler: " + ex.Message + " (bisherige Eintraege bleiben)"); SecretsStamp = stamp; return false; }   // erst bei der naechsten Aenderung neu versuchen
+        }
+        AcmpIdentities = ids;
+        SecretsStamp = stamp;
+        foreach (KeyValuePair<string, JObject> kv in ids)
+            if (IsTokenAuth((string)kv.Value["authType"]))
+                Log("Hinweis: ACMP-Identitaet " + kv.Key + " meldet sich mit einem gespeicherten Token an (" + SavedText(kv.Value) +
+                    "). ACMP-Tokens laufen ab (AuthTokenDuration, Standard 30 Tage). Dauerhaft: acmp-token-setup.exe " + kv.Value["username"] + " erneut ausfuehren (speichert das Kennwort).");
+        return true;
+    }
+
+    // Unter PoolLock aufrufen: hat sich secrets.local.json geaendert (acmp-token-setup.exe), neu laden und Fehlversuche vergessen.
+    static void ReloadSecretsIfChanged()
+    {
+        if (SecretsPath == null) return;
+        DateTime t;
+        try { t = File.Exists(SecretsPath) ? File.GetLastWriteTimeUtc(SecretsPath) : DateTime.MinValue; }
+        catch { return; }
+        if (t == SecretsStamp) return;
+        if (!LoadSecrets()) return;
+        PoolRetryAt.Clear();
+        PoolFailInfo.Clear();
+        Log("secrets.local.json geaendert -> neu geladen (" + AcmpIdentities.Count + " Secret(s)); naechste Pro-User-Aufrufe melden neu an.");
+    }
+
+    static bool IsTokenAuth(string authType) { return authType == "acmptoken" || authType == "acmpdomaintoken"; }
+
+    static string SavedText(JObject e)
+    {
+        string s = e != null && e["savedUtc"] != null ? (string)e["savedUtc"] : null;
+        DateTime d;
+        if (s != null && DateTime.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out d))
+            return "gespeichert am " + d.ToLocalTime().ToString("dd.MM.yyyy HH:mm") + ", vor " + (int)(DateTime.UtcNow - d).TotalDays + " Tagen";
+        return "Speicherdatum unbekannt";
+    }
+
+    // Beschreibung der Anmeldeart fuer acmp_whoami
+    static string AuthText(JObject e)
+    {
+        if (e == null) return "kein Geheimnis in secrets.local.json -> immer SICS-Operator (acmp-token-setup.exe ausfuehren)";
+        string at = (string)e["authType"];
+        if (IsTokenAuth(at)) return "Token (" + SavedText(e) + "; ACMP-Tokens laufen nach AuthTokenDuration ab, Standard 30 Tage)";
+        return "Kennwort, DPAPI-verschluesselt (" + SavedText(e) + "; laeuft nicht ab)";
+    }
+
+    static string FailHint(JObject e)
+    {
+        string user = e != null && e["username"] != null ? (string)e["username"] : "<ACMP-Benutzer>";
+        string fix = "im Installationsordner als Administrator: .\\acmp-token-setup.exe " + user + " (speichert das Kennwort; kein Neustart noetig)";
+        if (e != null && IsTokenAuth((string)e["authType"]))
+            return "Gespeicherter Token vermutlich abgelaufen (ACMP-Einstellung AuthTokenDuration, Standard 30 Tage). Abhilfe: " + fix;
+        return "Kennwort in ACMP geaendert, Benutzer gesperrt oder SICS nicht erreichbar? Abhilfe: " + fix;
+    }
+
+    // Schreib-, Ausfuehr- und Loesch-Tools: Ist die eigene Anmeldung eines gemappten Bedieners gescheitert, das im Ergebnis sagen
+    // (sonst merkt niemand, dass ACMP die Aktion dem SICS-Operator zuschreibt und keine Rechte prueft).
+    static void AppendFallbackNote(JObject res, string requester)
+    {
+        try
+        {
+            if (res == null || (_currentConn != null && _currentConn != _defaultConn)) return;
+            string id = ResolveIdentityId(requester);
+            if (id == null || IdentityFailure(id) == null) return;
+            JArray content = res["content"] as JArray;
+            if (content == null) return;
+            var t = new JObject();
+            t["type"] = "text";
+            t["text"] = "Hinweis: Die eigene ACMP-Anmeldung (" + id + ") ist fehlgeschlagen. Aufrufe der ACMP-Schnittstelle laufen deshalb als SICS-Operator " +
+                "(ACMP schreibt sie dem Operator zu und prueft keine Rechte). Ursache und Abhilfe: acmp_whoami.";
+            content.Add(t);
+        }
+        catch { }
+    }
+
+    // Fuer acmp_whoami und Hinweise an Schreib-Tools: warum laeuft ein gemappter Bediener als Operator?
+    static string IdentityFailure(string id)
+    {
+        if (id == null) return null;
+        lock (PoolLock)
+        {
+            string info;
+            if (!PoolFailInfo.TryGetValue(id, out info)) return null;
+            DateTime at;
+            if (PoolRetryAt.TryGetValue(id, out at) && at > DateTime.Now) info += " Naechster Anmeldeversuch ab " + at.ToString("HH:mm") + ".";
+            return info;
+        }
     }
 
     static string ResolveIdentityId(string requester)
@@ -2235,10 +2335,13 @@ static partial class AcmpMcp
     {
         lock (PoolLock)
         {
+            ReloadSecretsIfChanged();
             AcmpConn c;
             if (ConnPool.TryGetValue(id, out c) && c != null) return c;
             JObject e;
             if (AcmpIdentities == null || !AcmpIdentities.TryGetValue(id, out e)) return _defaultConn;
+            DateTime retryAt;
+            if (PoolRetryAt.TryGetValue(id, out retryAt) && retryAt > DateTime.Now) return _defaultConn;   // Fehlversuch noch frisch
             try
             {
                 string at = (string)e["authType"];
@@ -2255,13 +2358,20 @@ static partial class AcmpMcp
                 }
                 c.Connect();
                 ConnPool[id] = c;
+                PoolRetryAt.Remove(id);
+                PoolFailInfo.Remove(id);
                 Log("Pro-User-Verbindung aufgebaut: " + id + " (authType=" + at + ")");
                 return c;
             }
             catch (Exception ex)
             {
                 string inner = ex.InnerException != null ? " | Ursache: " + ex.InnerException.GetType().Name + ": " + ex.InnerException.Message : "";
-                Log("Pro-User-Verbindung FEHLGESCHLAGEN fuer " + id + ": " + ex.Message + inner + " -> Fallback Operator");
+                DateTime next = DateTime.Now.AddMinutes(PoolRetryMinutes);
+                PoolRetryAt[id] = next;
+                PoolFailInfo[id] = "Anmeldung von " + id + " am " + DateTime.Now.ToString("dd.MM.yyyy HH:mm") + " abgelehnt: " + ex.Message + inner +
+                    ". " + FailHint(e);
+                Log("Pro-User-Verbindung FEHLGESCHLAGEN fuer " + id + ": " + ex.Message + inner + " -> Fallback Operator, naechster Versuch ab " +
+                    next.ToString("HH:mm") + ". " + FailHint(e));
                 return _defaultConn;
             }
         }
@@ -2301,6 +2411,7 @@ static partial class AcmpMcp
             JObject res = ToolsCall(prm, requester);
             bool ok = res["isError"] == null || res["isError"].Type != JTokenType.Boolean || !(bool)res["isError"];
             ACTIVITY.End(aid, requester, name, kind, intent, target, details, ok, ResultText(res), sw.ElapsedMilliseconds);
+            AppendFallbackNote(res, requester);
             return res;
         }
         catch (Exception ex)
@@ -2375,7 +2486,16 @@ static partial class AcmpMcp
             var sbw = new StringBuilder();
             sbw.Append("MCP-Antragsteller: ").Append(requester != null ? requester : "(anonym)").Append("\n");
             sbw.Append("ACMP-Identitaet: ").Append(wid != null ? wid : "(keine gemappt -> Operator/SICS-Fallback)").Append("\n");
-            sbw.Append("Verbindung: ").Append(_currentConn != null && _currentConn != _defaultConn ? "Pro-User" : "Operator (Fallback)").Append("\n");
+            bool proUser = _currentConn != null && _currentConn != _defaultConn;
+            sbw.Append("Verbindung: ").Append(proUser ? "Pro-User" : "Operator (Fallback)").Append("\n");
+            if (wid != null)
+            {
+                JObject we = null;
+                lock (PoolLock) { if (AcmpIdentities != null) AcmpIdentities.TryGetValue(wid, out we); }
+                sbw.Append("Anmeldeart: ").Append(AuthText(we)).Append("\n");
+                string why = proUser ? null : IdentityFailure(wid);
+                if (why != null) sbw.Append("Grund fuer den Fallback: ").Append(why).Append("\n");
+            }
             try
             {
                 string r = CONN.Call("GetOwnUserRights", 1, "<Version>1</Version>");

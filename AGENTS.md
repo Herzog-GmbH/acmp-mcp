@@ -83,7 +83,7 @@ Beim Update von Version 1 stellt der Assistent die Config um (`approval` → `we
 | Symptom (`server.log`) | Ursache / Abhilfe |
 |---|---|
 | `Wss connection failed to open` in Schleife | SICS nimmt keine Verbindungen an **oder** die Anmeldung wurde abgelehnt. Erst SICS-Benutzer/Passwort prüfen, dann `Get-Service \| ? Name -match 'SICS\|AESB' \| Restart-Service -Force` (der Start dauert über eine Minute) |
-| `Pro-User-Verbindung FEHLGESCHLAGEN … Fallback Operator` | Token des Bedieners ungültig → `acmp-token-setup.exe` erneut ausführen, Dienst neu starten |
+| `Pro-User-Verbindung FEHLGESCHLAGEN … Fallback Operator` | Anmeldung des Bedieners abgelehnt. Meist ein abgelaufener Token (ACMP-Tokens gelten nach der Einstellung `AuthTokenDuration` nur 30 Tage) oder ein geändertes ACMP-Kennwort. Der Bediener führt `acmp-token-setup.exe <ACMP-Benutzer>` erneut aus (speichert seitdem das Kennwort, läuft nicht ab), ein Neustart ist nicht nötig. `acmp_whoami` zeigt Anmeldeart und Grund. Nach einem Fehlversuch wartet der Server 10 Minuten bis zum nächsten |
 | `ABBRUCH: bindAddress … kein API-Key` | LAN-Bindung ohne Bediener → erst `/setup` abschließen |
 | `ACMP-Target/Routing-Key in VR '…' nicht gefunden` | Virtual Router weicht ab → `sics.virtualRouter` setzen |
 | Client-Job „Erfolg“, aber keine Wirkung | Siehe Hinweise zu `%SCRIPT%` in `docs/ACMP-VORBEREITUNG.md` |

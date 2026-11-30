@@ -203,7 +203,8 @@ if ($webUsers.Count -gt 0) {
 # ================================================================ 7) ACMP-Identitaet
 Write-Step 7 $T "Eigene ACMP-Identitaet verknuepfen"
 if ($created -and $created.AcmpUser) {
-  Write-Info "Einmalig mit deinem ACMP-Passwort anmelden. Gespeichert wird nur ein verschluesselter Token (DPAPI)."
+  Write-Info "Einmalig mit deinem ACMP-Passwort anmelden. Gespeichert wird das Kennwort, verschluesselt (DPAPI, nur auf diesem Server lesbar)."
+  Write-Info "Ein ACMP-Token liefe nach 30 Tagen ab (ACMP-Einstellung). Nach einer Kennwortaenderung in ACMP erneut ausfuehren."
   if ($ask -and (Read-YesNo "Jetzt verknuepfen?" $true)) {
     Write-Info "Bei 'Domain' einfach Enter druecken (lokaler ACMP-Benutzer)."
     Push-Location $InstallDir

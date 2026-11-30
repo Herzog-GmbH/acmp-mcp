@@ -707,7 +707,7 @@ partial class AcmpWeb   // Startseite (Lagebild) und offene Punkte: AcmpWebDashb
         sb.Append("<h2>2. ACMP-Identität verknüpfen (macht die Person selbst)</h2>");
         sb.Append("<p>Per RDP auf den ACMP-Server verbinden, dort einmalig:</p>");
         sb.Append("<pre>cd ").Append(Esc(InstallDir())).Append("\n.\\acmp-token-setup.exe</pre>");
-        sb.Append("<p>Eingaben: <b>Domain-Benutzername</b> = <code>").Append(Esc(acmpUser)).Append("</code>, <b>Domain</b> leer lassen (Enter), <b>Passwort</b> = sein ACMP-Passwort. Gespeichert wird nur ein Token.</p>");
+        sb.Append("<p>Eingaben: <b>ACMP-Benutzername</b> = <code>").Append(Esc(acmpUser)).Append("</code>, <b>Domain</b> leer lassen (Enter), <b>Passwort</b> = sein ACMP-Passwort. Gespeichert wird das Kennwort, DPAPI-verschlüsselt auf diesem Server (ein ACMP-Token liefe nach 30 Tagen ab). Nach einer Kennwortänderung in ACMP erneut ausführen.</p>");
         int step = 3;
         if (web)
         {
@@ -830,7 +830,7 @@ partial class AcmpWeb   // Startseite (Lagebild) und offene Punkte: AcmpWebDashb
         {
             sb.Append("<h2>ACMP-Identität verknüpfen (machst du selbst)</h2>");
             sb.Append("<p>Per RDP auf den ACMP-Server verbinden, dort einmalig:</p><pre>cd ").Append(Esc(InstallDir())).Append("\n.\\acmp-token-setup.exe</pre>");
-            sb.Append("<p>Eingaben: <b>Domain-Benutzername</b> = <code>").Append(Esc(acmpUser)).Append("</code>, <b>Domain</b> leer lassen (Enter), <b>Passwort</b> = dein ACMP-Passwort. Gespeichert wird nur ein Token.</p>");
+            sb.Append("<p>Eingaben: <b>ACMP-Benutzername</b> = <code>").Append(Esc(acmpUser)).Append("</code>, <b>Domain</b> leer lassen (Enter), <b>Passwort</b> = dein ACMP-Passwort. Gespeichert wird das Kennwort, DPAPI-verschlüsselt auf diesem Server (ein ACMP-Token liefe nach 30 Tagen ab). Nach einer Kennwortänderung in ACMP erneut ausführen.</p>");
         }
         sb.Append("<h2>Aktivieren</h2><p>Server-Task einmal neu starten (Admin, auf dem ACMP-Server), damit der API-Key greift:</p>");
         sb.Append("<pre>schtasks /End /TN \"ACMP-MCP-Server\"\nschtasks /Run /TN \"ACMP-MCP-Server\"</pre>");

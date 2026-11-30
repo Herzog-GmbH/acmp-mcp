@@ -1,9 +1,14 @@
 // Bootstrap/Verifikation fuer die Pro-User-Authentifizierung.
 // Einmal interaktiv ausfuehren (oder ACMP_USER/ACMP_PASS als Env setzen):
-//   .\acmp-token-setup.exe
-// Verbindet als ECHTER ACMP-User, beweist die Attribution (GetOwnUserRights),
-// mintet einen Token und legt ihn DPAPI-verschluesselt (LocalMachine) in secrets.local.json ab.
+//   .\acmp-token-setup.exe [ACMP-Benutzer] [Domain] [--token]
+// Verbindet als ECHTER ACMP-User, beweist die Attribution (GetOwnUserRights) und legt das
+// Geheimnis DPAPI-verschluesselt (LocalMachine) in secrets.local.json ab.
+// Standard: das KENNWORT. ACMP-Anmeldetokens laufen nach der ACMP-Einstellung AuthTokenDuration ab
+// (Standard 30 Tage, ohne Verlaengerung). Danach meldet der Server den Bediener nicht mehr an und
+// arbeitet als SICS-Operator weiter. Mit --token (oder ACMP_SECRET_MODE=token) wird wie frueher
+// nur ein Token gespeichert; dann alle 30 Tage neu ausfuehren.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -27,8 +32,20 @@ class AcmpTokenSetup
         catch (Exception ex) { Console.Error.WriteLine("FATAL: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); return 99; }
     }
 
-    static int Run(string[] args)
+    static int Run(string[] argv)
     {
+        // Schalter --token / --kennwort duerfen an beliebiger Stelle stehen, der Rest ist Benutzer [Domain].
+        bool tokenMode = string.Equals(Environment.GetEnvironmentVariable("ACMP_SECRET_MODE"), "token", StringComparison.OrdinalIgnoreCase);
+        var pos = new List<string>();
+        foreach (string a in argv)
+        {
+            string s = a.TrimStart('-', '/').ToLowerInvariant();
+            if (s == "token") tokenMode = true;
+            else if (s == "kennwort" || s == "password" || s == "passwort") tokenMode = false;
+            else pos.Add(a);
+        }
+        string[] args = pos.ToArray();
+
         string cfgPath = "config.local.json";
         JObject cfg = JObject.Parse(File.ReadAllText(cfgPath));
         JObject sics = (JObject)cfg["sics"];
@@ -49,9 +66,9 @@ class AcmpTokenSetup
         disc.Close();
         Console.WriteLine("      acmpServerName=" + acmpServerName + "  acmpServerId=" + acmpServerId);
 
-        // 2) Domain-User-Credentials erfragen .
+        // 2) Anmeldedaten erfragen.
         string user = args.Length > 0 ? args[0] : Environment.GetEnvironmentVariable("ACMP_USER");
-        if (string.IsNullOrEmpty(user)) { Console.Write("Domain-Benutzername (z.B. mmustermann): "); user = Console.ReadLine(); }
+        if (string.IsNullOrEmpty(user)) { Console.Write("ACMP-Benutzername (z.B. mmustermann): "); user = Console.ReadLine(); }
         string domain = args.Length > 1 ? args[1] : Environment.GetEnvironmentVariable("ACMP_DOMAIN");
         if (domain == null) { Console.Write("Domain (Enter = lokaler ACMP-User; sonst z.B. firma.local): "); domain = Console.ReadLine(); }
         if (domain != null) domain = domain.Trim();
@@ -59,12 +76,12 @@ class AcmpTokenSetup
         if (string.IsNullOrEmpty(pass)) { Console.Write("Passwort: "); pass = ReadMasked(); }
         if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass)) { Console.Error.WriteLine("Benutzer/Passwort fehlt."); return 1; }
 
-        // 3) Verbinden (createToken=true). Lokaler ACMP-User -> "acmp", Domain-User -> "acmpdomain".
+        // 3) Verbinden. Lokaler ACMP-User -> "acmp", Domain-User -> "acmpdomain". Token nur mit --token minten.
         bool isDomain = !string.IsNullOrEmpty(domain);
         string connAuth = isDomain ? "acmpdomain" : "acmp";
-        Console.WriteLine("\n[2/4] Verbinde als " + (isDomain ? "Domain-User '" + domain + "\\" + user + "'" : "lokaler ACMP-User '" + user + "'") + " (mint Token) ...");
+        Console.WriteLine("\n[2/4] Verbinde als " + (isDomain ? "Domain-User '" + domain + "\\" + user + "'" : "lokaler ACMP-User '" + user + "'") + (tokenMode ? " (mint Token) ..." : " ..."));
         var conn = new AcmpConn(SicsDir, host, user, pass, connAuth, domain, acmpServerName, acmpServerId);
-        conn.SetCreateToken(true);
+        conn.SetCreateToken(tokenMode);
         try { conn.Connect(); }
         catch (Exception ex)
         {
@@ -86,21 +103,26 @@ class AcmpTokenSetup
         string token = conn.LastToken;
         conn.Close();
 
-        // 5) Secret speichern: Token bevorzugt, sonst DPAPI-Passwort (z.B. Domain-User, deren Token leer bleibt).
+        // 5) Secret speichern. Standard: Kennwort (laeuft nicht ab). --token: Token, sonst (Domain-User ohne Token) auch Kennwort.
         Console.WriteLine("\n[4/4] Speichere Secret ...");
-        if (!string.IsNullOrEmpty(token))
+        if (tokenMode && !string.IsNullOrEmpty(token))
         {
             SaveSecret(user, domain, isDomain ? "acmpdomaintoken" : "acmptoken", "tokenDpapi", token);
-            Console.WriteLine("      OK: TOKEN fuer '" + Id(domain, user) + "' DPAPI-verschluesselt (LocalMachine) gespeichert. Kein Passwort persistent.");
+            Console.WriteLine("      OK: TOKEN fuer '" + Id(domain, user) + "' DPAPI-verschluesselt (LocalMachine) gespeichert. Kein Kennwort persistent.");
+            Console.WriteLine("      ACHTUNG: ACMP-Tokens laufen nach der ACMP-Einstellung AuthTokenDuration ab (Standard 30 Tage).");
+            Console.WriteLine("      Danach arbeitet der Server fuer diesen Bediener als SICS-Operator. Dann erneut ausfuehren - oder ohne --token,");
+            Console.WriteLine("      dann wird das Kennwort gespeichert und es laeuft nicht ab.");
         }
         else
         {
-            Console.WriteLine("      Kein Token aus dem Login (bei Domain-Usern erwartet) -> speichere stattdessen das Passwort DPAPI-verschluesselt.");
+            if (tokenMode) Console.WriteLine("      Kein Token aus dem Login (bei Domain-Usern erwartet) -> speichere stattdessen das Kennwort.");
             SaveSecret(user, domain, isDomain ? "acmpdomain" : "acmp", "passwordDpapi", pass);
-            Console.WriteLine("      OK: PASSWORT fuer '" + Id(domain, user) + "' DPAPI-verschluesselt (LocalMachine) gespeichert (nicht im Repo).");
+            Console.WriteLine("      OK: KENNWORT fuer '" + Id(domain, user) + "' DPAPI-verschluesselt (LocalMachine) gespeichert. Laeuft nicht ab;");
+            Console.WriteLine("      nach einer Kennwortaenderung in ACMP dieses Programm erneut ausfuehren.");
         }
-        Console.WriteLine("\nFertig. Naechster Schritt: mcp.users in config.local.json -> acmpUser='" + user + "'"
-            + (isDomain ? ", acmpDomain='" + domain + "'" : "") + " verknuepfen (Identitaet: " + Id(domain, user) + ").");
+        Console.WriteLine("      Der laufende Server liest die Datei beim naechsten Aufruf dieses Bedieners neu ein (kein Neustart noetig).");
+        Console.WriteLine("\nFertig. Falls noch nicht geschehen: mcp.users in config.local.json -> acmpUser='" + user + "'"
+            + (isDomain ? ", acmpDomain='" + domain + "'" : "") + " verknuepfen (Identitaet: " + Id(domain, user) + ", dann Neustart).");
         return 0;
     }
 
@@ -121,6 +143,7 @@ class AcmpTokenSetup
         if (!string.IsNullOrEmpty(domain)) entry["domain"] = domain;
         entry["authType"] = authType;
         entry[secretField] = Convert.ToBase64String(enc);
+        entry["savedUtc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");   // fuer die Anzeige in acmp_whoami (Alter eines Tokens)
         users[Id(domain, user)] = entry;
         File.WriteAllText(path, root.ToString());
     }
