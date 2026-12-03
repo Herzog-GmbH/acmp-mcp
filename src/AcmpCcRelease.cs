@@ -511,11 +511,20 @@ partial class AcmpCcWriter
             }
         s["files"] = files;
         if (!withDisk) return s;
+        bool anyFile = false;
+        foreach (JObject f in files) if (f["folder"] == null) anyFile = true;
+        // Ohne ccWriter.fileRepositoryRoot (optional, nur fuer Dateien noetig) geht die Freigabe von Commands ohne
+        // Dateien weiter; mit Dateien sperrt sie wie bei einem fehlenden Ordner. Frueher brach Path.Combine(null, ...)
+        // hier mit "Der Wert darf nicht NULL sein. Parametername: path1" ab, auch ohne Dateien.
+        if (string.IsNullOrEmpty(_fileRepoRoot))
+        {
+            if (anyFile) s["noRepository"] = "(nicht gesetzt)";
+            s["newFileRepoSize"] = RepoSizeKB(0, 0);
+            return s;
+        }
         string dir = Path.Combine(_fileRepoRoot, id, s["fileRepoVersion"].ToString());
         long sum = 0; int count = 0;
         var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool anyFile = false;
-        foreach (JObject f in files) if (f["folder"] == null) anyFile = true;
         if (anyFile && !Directory.Exists(_fileRepoRoot)) s["noRepository"] = _fileRepoRoot;
         else
             foreach (JObject f in files)
