@@ -159,7 +159,9 @@ static partial class AcmpMcp
         string host = (string)sics["host"]; if (string.IsNullOrEmpty(host)) host = "127.0.0.1";
         string authType = sics["authType"] != null ? (string)sics["authType"] : "sics";
         string domain = sics["domain"] != null ? (string)sics["domain"] : null;
-        string acmpServerName = sics["acmpServerName"] != null ? (string)sics["acmpServerName"] : "ACMP";
+        string acmpServerName = sics["acmpServerName"] != null ? ((string)sics["acmpServerName"] ?? "").Trim() : "";
+        bool srvNameFromConfig = acmpServerName.Length > 0;
+        if (!srvNameFromConfig) acmpServerName = "ACMP";
         string acmpServerId = sics["acmpServerId"] != null ? (string)sics["acmpServerId"] : null;
         if (sics["virtualRouter"] != null && ((string)sics["virtualRouter"]).Length > 0) AcmpConn.DefaultVirtualRouter = (string)sics["virtualRouter"];
         if (sics["wssPort"] != null) AcmpConn.DefaultWssPort = (int)sics["wssPort"];
@@ -231,9 +233,21 @@ static partial class AcmpMcp
                 Thread.Sleep(5000); // wartet z.B. beim Systemstart auf den SICS-Dienst
             }
         }
-        Log("ACMP-Verbindung steht. ServerInfo: " + Truncate(CONN.Call("GetACMPServerInfo", 1, ""), 200));
+        string srvInfo = CONN.Call("GetACMPServerInfo", 1, "");
+        Log("ACMP-Verbindung steht. ServerInfo: " + Truncate(srvInfo, 200));
         AcmpSrvId = _defaultConn.DiscoverAcmpServerId();
         if (string.IsNullOrEmpty(AcmpSrvId)) AcmpSrvId = acmpServerId;
+        // Eigene Anmeldungen der Bediener (acmp/acmpdomain) brauchen den echten ACMP-Servernamen. Ohne sics.acmpServerName
+        // so ermitteln wie acmp-token-setup.exe; sonst scheitert jede eigene Anmeldung an Servern, die nicht "ACMP" heissen.
+        // Meldet sich der Server selbst als ACMP-User an, hat ACMP den Namen eben akzeptiert -> dann nichts ueberschreiben.
+        bool defaultIsSics = !authType.ToLowerInvariant().StartsWith("acmp");
+        string srvNameSource = srvNameFromConfig ? "aus sics.acmpServerName" : "Standard";
+        if (!srvNameFromConfig && defaultIsSics)
+        {
+            string found = FirstXmlValue(srvInfo, new[] { "ServerName", "Name", "DisplayName", "ComputerName" });
+            if (!string.IsNullOrEmpty(found)) { AcmpSrvName = found; srvNameSource = "von ACMP gemeldet"; }
+        }
+        Log("ACMP-Servername fuer eigene Anmeldungen: " + AcmpSrvName + " (" + srvNameSource + ")");
         LoadAcmpIdentities(cfgDir, mcp, defaultReq);
 
         // Optionale read-only DB-Anbindung fuer Report-Tools
@@ -2494,7 +2508,12 @@ static partial class AcmpMcp
                 lock (PoolLock) { if (AcmpIdentities != null) AcmpIdentities.TryGetValue(wid, out we); }
                 sbw.Append("Anmeldeart: ").Append(AuthText(we)).Append("\n");
                 string why = proUser ? null : IdentityFailure(wid);
-                if (why != null) sbw.Append("Grund fuer den Fallback: ").Append(why).Append("\n");
+                if (why != null)
+                {
+                    sbw.Append("Grund fuer den Fallback: ").Append(why).Append("\n");
+                    sbw.Append("Angemeldet wird am ACMP-Server '").Append(AcmpSrvName).Append("'. acmp-token-setup.exe zeigt in Schritt [1/4] den Namen, den ACMP meldet; ")
+                       .Append("weicht er ab, sics.acmpServerName in config.local.json darauf setzen und den Server neu starten.\n");
+                }
             }
             try
             {
@@ -3801,6 +3820,17 @@ static partial class AcmpMcp
     static JObject JsonRpcError(JToken id, int code, string message) { var e = new JObject(); e["code"] = code; e["message"] = message; var o = new JObject(); o["jsonrpc"] = "2.0"; o["id"] = id != null ? id : JValue.CreateNull(); o["error"] = e; return o; }
 
     static string Truncate(string s, int n) { if (s == null) return ""; return s.Length <= n ? s : s.Substring(0, n) + "..."; }
+    // Erster nicht leere Wert eines der Tags, in der Reihenfolge der Liste (wie ExtractFirst in acmp-token-setup.cs)
+    static string FirstXmlValue(string xml, string[] tags)
+    {
+        if (xml == null) return null;
+        foreach (string t in tags)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(xml, "<" + t + ">([^<]+)</" + t + ">");
+            if (m.Success && m.Groups[1].Value.Trim().Length > 0) return m.Groups[1].Value.Trim();
+        }
+        return null;
+    }
     static readonly object _logLock = new object();
     static void Log(string m)
     {

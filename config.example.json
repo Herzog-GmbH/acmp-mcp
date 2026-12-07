@@ -2,7 +2,7 @@
   "_hinweis": "Vorlage fuer config.local.json. Kopieren nach config.local.json und die HIER_...-Platzhalter ausfuellen. config.local.json bleibt lokal (siehe .gitignore) und wird NIE committet.",
 
   "sics": {
-    "_hinweis": "Zugangsdaten eines SICS-/AESB-Benutzers auf eurem ACMP-Server (Menue: AESB SICS Console). Dient nur als Basis-/Discovery-Verbindung - echte Bediener bekommen ueber die Ersteinrichtung (/setup) bzw. Onboarding (/onboarding) eigene ACMP-Identitaeten.",
+    "_hinweis": "Zugangsdaten eines SICS-/AESB-Benutzers auf eurem ACMP-Server (Menue: AESB SICS Console). Dient nur als Basis-/Discovery-Verbindung - echte Bediener bekommen ueber die Ersteinrichtung (/setup) bzw. Onboarding (/onboarding) eigene ACMP-Identitaeten. Den ACMP-Servernamen fuer deren Anmeldung ermittelt der Server selbst; nur wenn das nicht passt, hier \"acmpServerName\" setzen. Meldet sich der Server selbst als ACMP-User an (authType acmp/acmpdomain) und heisst euer ACMP-Server nicht ACMP, ist \"acmpServerName\" Pflicht.",
     "host": "127.0.0.1",
     "wssPort": 3950,
     "virtualRouter": "VCMN",
