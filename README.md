@@ -6,7 +6,7 @@
 
 [![Getestet mit ACMP 6.9 und 6.10](https://img.shields.io/badge/getestet%20mit-ACMP%206.9%20%7C%206.10-0067b8)](#kompatibilität)
 [![MCP Streamable HTTP](https://img.shields.io/badge/MCP-Streamable%20HTTP-6f42c1)](https://modelcontextprotocol.io/)
-[![180 Tools](https://img.shields.io/badge/Tools-181-2ea44f)](#tools)
+[![181 Tools](https://img.shields.io/badge/Tools-181-2ea44f)](#tools)
 [![Aktivitätsprotokoll und Notbremse](https://img.shields.io/badge/Protokoll-Notbremse-e36209)](#weboberfläche)
 <br>
 [![Windows Server](https://img.shields.io/badge/Plattform-Windows%20Server-0078d4)](#kompatibilität)

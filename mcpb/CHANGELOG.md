@@ -2,6 +2,10 @@
 
 Gilt nur für die Erweiterung (`acmp-mcp-<version>.mcpb`), also die Verbindung von Claude Desktop zum ACMP-MCP-Server. Änderungen am Server selbst zeigt dessen Seite `/changelog`.
 
+## 1.4.0 – 2026-12-08
+
+- Nur die Version: Server-Stand vom 08.12.2026 (181 Tools) mit `acmp_msw_ring` (Verteilungsring einer Managed-Software-Version setzen: freigeben, Testring, zurücknehmen, anhalten, fortsetzen) und dem Download-Stand in `acmp_msw_package`. Außerdem ermittelt der Server den ACMP-Servernamen für eigene Anmeldungen selbst. Brücke und Beschreibung sind unverändert; die neuen Funktionen kommen vom Server.
+
 ## 1.3.0 – 2026-11-29
 
 - Nur die Version: Server-Stand vom 29.11.2026 (180 Tools) mit `acmp_software_search` mit `limit` und Zusammenfassung je Software, eigenen DB-Tools in `db-tools.local.json` und den Teilschritten der Job-Läufe (`acmp_job_subitems`). Brücke und Beschreibung sind unverändert; die neuen Funktionen kommen vom Server.
