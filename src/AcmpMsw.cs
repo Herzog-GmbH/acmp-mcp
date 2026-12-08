@@ -47,7 +47,7 @@ partial class AcmpJobs
     public static Action<string> GuardTargets;
 
     public static bool IsMswReadTool(string n) { return n == "acmp_msw_packages" || n == "acmp_msw_package" || n == "acmp_msw_client"; }
-    public static bool IsMswWriteTool(string n) { return n == "acmp_msw_job_create" || n == "acmp_msw_test_install" || n == "acmp_msw_subscribe"; }
+    public static bool IsMswWriteTool(string n) { return n == "acmp_msw_job_create" || n == "acmp_msw_test_install" || n == "acmp_msw_subscribe" || n == "acmp_msw_ring"; }
 
     // ================= Hilfen ohne DB (offline getestet in MswTest.cs) =================
 
@@ -674,6 +674,7 @@ partial class AcmpJobs
             for (int i = 0; i < p.Versions.Count && i < topV; i++) va.Add(VersionObj(p.Versions[i]));
             res["versionen"] = va;
             if (p.Versions.Count > topV) res["weitereVersionen"] = p.Versions.Count - topV;
+            if (p.Latest != null && p.Latest.Ring < 0) res["download"] = MswDownloadState(c, p, p.Latest);   // AcmpMswRing.cs
 
             // Verteilung in der Flotte (CLT_SW_ManagedSoftware, ohne ausgemusterte Clients)
             var groups = new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase); var order = new List<string>();

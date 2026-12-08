@@ -2,6 +2,7 @@
 --   acmp_msw_job_create   = Upsert SYS_Templates (neue Container-Vorlage bzw. UPDATE JobKinds), INSERT SYS_Jobs, SYS_Jobs_Logs, SYS_Templates_Jobs, SYS_Containers_Templates
 --   acmp_msw_test_install = INSERT SYS_Templates (Einzelauftrags-Vorlage), SYS_Jobs, SYS_Templates_Jobs, CLT_Clients_Templates, SYS_Jobs_Logs, EXEC ap_Job_BulkAddJobLogItems
 --   acmp_msw_subscribe    = EXEC ap_ManagedSoftware_Subscribe, Ruecknahme EXEC ap_ManagedSoftware_Unsubscribe (wie der ACMP-Server)
+--   acmp_msw_ring         = UPDATE SYS_TestRings (TestRing, TransitionMode, LastChangeDate) einer Version, Abschnitt 4
 --   acmp_job_delete (einmalige Jobs) = DELETE SYS_Jobs_Logs_SubItems/_Items/SYS_Jobs_Logs je JobId (wie 'Loeschen' im Job-Monitor), DELETE SYS_Templates_Jobs
 --                           (Trigger TG_Delete_SYS_Templates_Jobs loescht SYS_Jobs), DELETE SYS_Templates (leere Einzelauftrags-Vorlage, Kaskade CLT_Clients_Templates)
 --   acmp_job_restore      = INSERT in dieselben Tabellen (geloeschten Einzelauftrag wiederherstellen), DELETE SYS_Templates (neu angelegte leere Vorlage)
@@ -49,6 +50,12 @@ GRANT EXECUTE ON dbo.ap_ManagedSoftware_Subscribe TO [acmp_mcp_ccwriter];
 GRANT EXECUTE ON dbo.ap_ManagedSoftware_Unsubscribe TO [acmp_mcp_ccwriter];
 GO
 
+-- 4) acmp_msw_ring (Verteilungsring einer Version: freigeben, Testring, zuruecknehmen, anhalten) - dieselben Spaltenrechte wie grant-wum-rings.sql,
+--    schon vorhanden, wenn die WUM-Ringe eingerichtet sind (doppelt vergeben schadet nicht). Keine anderen Spalten, kein INSERT/DELETE.
+GRANT SELECT ON dbo.SYS_TestRings TO [acmp_mcp_ccwriter];
+GRANT UPDATE ON dbo.SYS_TestRings (TestRing, TransitionMode, LastChangeDate) TO [acmp_mcp_ccwriter];
+GO
+
 -- 3) Kontrolle: wirksame Rechte des Logins. Erwartet: alles 1, ausser den *_soll0-Spalten (0).
 EXECUTE AS USER = N'acmp_mcp_ccwriter';
 SELECT HAS_PERMS_BY_NAME(N'dbo.SYS_Templates', N'OBJECT', N'INSERT')                               AS tpl_insert,
@@ -82,3 +89,5 @@ GO
 -- REVOKE SELECT ON dbo.SYS_ManagedSoftware_Subscriptions FROM [acmp_mcp_ccwriter];
 -- REVOKE EXECUTE ON dbo.ap_ManagedSoftware_Subscribe FROM [acmp_mcp_ccwriter];
 -- REVOKE EXECUTE ON dbo.ap_ManagedSoftware_Unsubscribe FROM [acmp_mcp_ccwriter];
+-- (Abschnitt 4 nur zuruecknehmen, wenn auch die WUM-Ringe nicht mehr schreiben sollen:)
+-- REVOKE UPDATE ON dbo.SYS_TestRings (TestRing, TransitionMode, LastChangeDate) FROM [acmp_mcp_ccwriter];

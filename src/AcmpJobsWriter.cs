@@ -302,7 +302,7 @@ partial class AcmpJobs
         return val;
     }
 
-    static readonly Regex BackupRx = new Regex(@"^\d{8}-\d{6}-\d{3}_(disable|enable|delete|condition|restriction|filter|mswjob|mswtest|subscribe|ccjob|zustand)_[0-9A-F]{8}\.json$");
+    static readonly Regex BackupRx = new Regex(@"^\d{8}-\d{6}-\d{3}_(disable|enable|delete|condition|restriction|filter|mswjob|mswtest|subscribe|ccjob|zustand|mswring)_[0-9A-F]{8}\.json$");
     public static bool IsBackupName(string s) { return s != null && BackupRx.IsMatch(s); }
 
     // ---------- Startbedingung neu setzen (Bausteine wortgleich aus dem Mitschnitt 22.10.2026) ----------
@@ -476,7 +476,7 @@ partial class AcmpJobs
     {
         var checks = new JArray();
         bool setOk = false, delOk = false, restOk = false, restrOk = false, filterOk = false;
-        var msw = new bool[5];
+        var msw = new bool[5]; bool mswRing = false;
         JObject lw = null;
         try
         {
@@ -573,6 +573,8 @@ partial class AcmpJobs
                 // Managed Software und Einzelauftraege (AcmpMsw.cs): eigene Pruefung, sperrt nur die jeweiligen Tools
                 try { MswPreflight(rc, wc, checks, msw); }
                 catch (Exception ex) { Add(checks, "Managed Software", "warn", "Pruefung abgebrochen: " + ex.Message + " - MSW-Schreib-Tools gesperrt"); for (int i = 0; i < msw.Length; i++) msw[i] = false; }
+                try { mswRing = MswRingPreflight(rc, wc, checks); }   // AcmpMswRing.cs
+                catch (Exception ex) { Add(checks, "MSW-Verteilungsring", "warn", "Pruefung abgebrochen: " + ex.Message + " - acmp_msw_ring gesperrt"); mswRing = false; }
                 // Erweiterung 25.10.2026 (AcmpLueckenWrite.cs): eigene Pruefung je Tool, sperrt nur das jeweilige Tool
                 try { lw = LwPreflight(wc, checks); }
                 catch (Exception ex) { Add(checks, "Loesch-/Profil-Tools", "warn", "Pruefung abgebrochen: " + ex.Message + " - Loesch-, Wartungsfenster-, Profil- und Agentenplaner-Tools gesperrt"); lw = null; }
@@ -582,7 +584,7 @@ partial class AcmpJobs
         JObject res = WriterResult(checks, setOk, delOk, restOk, restrOk, filterOk);
         bool ok = (bool)res["ok"];
         res["mswJobTool"] = ok && msw[0]; res["mswTestTool"] = ok && msw[1]; res["manualDeleteTool"] = ok && msw[2] && delOk;
-        res["manualRestoreTool"] = ok && msw[3]; res["subscribeTool"] = ok && msw[4];
+        res["manualRestoreTool"] = ok && msw[3]; res["subscribeTool"] = ok && msw[4]; res["mswRingTool"] = ok && mswRing;
         var lwg = new JObject();
         foreach (string n in LwToolNames) lwg[n] = ok && lw != null && lw[n] != null && (bool)lw[n];
         res["lw"] = lwg;
@@ -619,7 +621,7 @@ partial class AcmpJobs
         o["setEnabledTool"] = pf["setEnabledTool"]; o["deleteTool"] = pf["deleteTool"]; o["restoreTool"] = pf["restoreTool"];
         o["conditionTool"] = pf["conditionTool"]; o["restrictionTool"] = pf["restrictionTool"]; o["filterTool"] = pf["filterTool"];
         o["mswJobTool"] = pf["mswJobTool"]; o["mswTestTool"] = pf["mswTestTool"]; o["manualDeleteTool"] = pf["manualDeleteTool"];
-        o["manualRestoreTool"] = pf["manualRestoreTool"]; o["subscribeTool"] = pf["subscribeTool"];
+        o["manualRestoreTool"] = pf["manualRestoreTool"]; o["subscribeTool"] = pf["subscribeTool"]; o["mswRingTool"] = pf["mswRingTool"];
         o["lueckenTools"] = pf["lw"];
         o["sicherungen"] = _backupDir;
         o["vorpruefung"] = pf;
@@ -641,10 +643,10 @@ partial class AcmpJobs
         }
         string key = tool == "acmp_job_delete" ? "deleteTool" : tool == "acmp_job_restore" ? "restoreTool" : tool == "acmp_job_set_condition" ? "conditionTool"
                    : tool == "acmp_container_set_restriction" ? "restrictionTool" : tool == "acmp_container_set_filter" ? "filterTool"
-                   : (tool == "acmp_msw_job_create" || tool == "acmp_job_create") ? "mswJobTool" : tool == "acmp_msw_test_install" ? "mswTestTool" : tool == "acmp_msw_subscribe" ? "subscribeTool"
+                   : (tool == "acmp_msw_job_create" || tool == "acmp_job_create") ? "mswJobTool" : tool == "acmp_msw_test_install" ? "mswTestTool" : tool == "acmp_msw_subscribe" ? "subscribeTool" : tool == "acmp_msw_ring" ? "mswRingTool"
                    : tool == "#manualDelete" ? "manualDeleteTool" : tool == "#manualRestore" ? "manualRestoreTool" : "setEnabledTool";
         string grant = key == "restrictionTool" ? "grant-jobs-writer2.sql" : key == "filterTool" ? "grant-container-filter.sql"
-                     : (key == "mswJobTool" || key == "mswTestTool" || key == "subscribeTool" || key == "manualDeleteTool" || key == "manualRestoreTool") ? "grant-msw-writer.sql" : "grant-jobs-writer.sql";
+                     : (key == "mswJobTool" || key == "mswTestTool" || key == "subscribeTool" || key == "mswRingTool" || key == "manualDeleteTool" || key == "manualRestoreTool") ? "grant-msw-writer.sql" : "grant-jobs-writer.sql";
         string label = tool == "#manualDelete" ? "acmp_job_delete fuer einmalige Jobs" : tool == "#manualRestore" ? "acmp_job_restore fuer geloeschte Einzelauftraege" : tool;
         if (pf[key] == null || !(bool)pf[key]) throw new Exception(label + " gesperrt - Rechte des Schreib-Logins fehlen oder die Vorpruefung sperrt (" + grant +
             ", Details: acmp_jobs mit status=true). Nichts geschrieben.");
@@ -793,6 +795,7 @@ partial class AcmpJobs
         if (tool == "acmp_job_create") return PlanCcJob(a);   // AcmpLuecken.cs
         if (tool == "acmp_msw_test_install") return PlanMswTest(a);
         if (tool == "acmp_msw_subscribe") return PlanSubscribe(a);
+        if (tool == "acmp_msw_ring") return PlanMswRing(a);   // AcmpMswRing.cs
         if (IsLwTool(tool)) return PlanLw(tool, a);   // AcmpLueckenWrite.cs
         throw new Exception("Unbekanntes Job-Tool: " + tool);
     }
@@ -1083,7 +1086,8 @@ partial class AcmpJobs
         JObject b = JObject.Parse(File.ReadAllText(file));
         string kind = (string)b["kind"], id = (string)b["jobId"];
         if (kind == "filter") { JObject fp = PlanRestoreFilter(b, name); fp["backup"] = name; fp["kind"] = kind; return fp; }
-        if (kind == "zustand") return PlanRestoreState(b, name);   // Erweiterung 25.10.2026 (AcmpLueckenWrite.cs)
+        if (kind == "zustand") return PlanRestoreState(b, name);
+        if (kind == "mswring") return PlanRestoreMswRing(b, name);   // AcmpMswRing.cs   // Erweiterung 25.10.2026 (AcmpLueckenWrite.cs)
         if (kind == "mswjob" || kind == "ccjob" || kind == "mswtest" || kind == "subscribe" || (kind == "delete" && b["manual"] != null && b["manual"].Type == JTokenType.Boolean && (bool)b["manual"]))
             return PlanRestoreMsw(b, name, BoolArg(a, "force", false));   // AcmpMsw.cs
         var plan = new JObject(); plan["backup"] = name; plan["jobId"] = id; plan["kind"] = kind;
@@ -1165,6 +1169,7 @@ partial class AcmpJobs
         if (tool == "acmp_job_restore" && ((string)plan["action"] == "restore_mswtest" || (string)plan["action"] == "restore_mswjob")) CheckWrite(requester, "#manualDelete");
         if (tool == "acmp_job_restore" && (string)plan["action"] == "restore_manual") CheckWrite(requester, "#manualRestore");
         if (tool == "acmp_job_restore" && (string)plan["action"] == "restore_subscribe") CheckWrite(requester, "acmp_msw_subscribe");
+        if (tool == "acmp_job_restore" && (string)plan["action"] == "restore_mswring") CheckWrite(requester, "acmp_msw_ring");
         if (tool == "acmp_job_restore" && (string)plan["action"] == "restore_zustand") CheckWrite(requester, (string)plan["tool"]);
         if (tool == "acmp_job_delete") foreach (JObject it in (JArray)plan["items"]) if (it["manual"] != null && (bool)it["manual"]) { CheckWrite(requester, "#manualDelete"); break; }
         lock (_jwLock)
@@ -1175,6 +1180,8 @@ partial class AcmpJobs
             if (tool == "acmp_job_restore" && (string)plan["action"] == "restore_zustand") return ExecRestoreState(plan, requester);
             if (tool == "acmp_msw_test_install") return ExecMswTest(plan, requester);
             if (tool == "acmp_msw_subscribe") return ExecSubscribe(plan, requester);
+            if (tool == "acmp_msw_ring") return ExecMswRing(plan, requester);
+            if (tool == "acmp_job_restore" && (string)plan["action"] == "restore_mswring") return ExecRestoreMswRing(plan, requester);
             string pa = (string)plan["action"] ?? "";
             if (tool == "acmp_job_restore" && (pa == "restore_mswjob" || pa == "restore_mswtest" || pa == "restore_subscribe" || pa == "restore_manual"))
                 return ExecRestoreMsw(plan, requester);

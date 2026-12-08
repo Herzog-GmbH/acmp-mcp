@@ -97,6 +97,7 @@ static partial class AcmpMcp
         { "acmp_send_report", "Write" },            // SendReports: Bericht per Mail an interne Adressen
         { "acmp_msw_test_install", "Destructive" }, // installiert Software auf 1-5 Clients
         { "acmp_msw_subscribe", "Write" },          // Abo; Herunterladen erledigt der ACMP-Server
+        { "acmp_msw_ring", "Destructive" },         // Freigabe einer Version = Rollout ueber die Jobs des Pakets
         { "acmp_open_item_set", "Write" },          // offene-punkte.json im Server-Ordner
         // Erweiterung 25.10.2026 (AcmpLueckenWrite.cs)
         { "acmp_cc_delete", "Destructive" },        { "acmp_cc_delete_folder", "Destructive" },
@@ -363,7 +364,7 @@ static partial class AcmpMcp
                 Log("Jobs schreiben (dryRun-Vorschau, dann direkt mit Sicherung): abschalten/einschalten " + jst("setEnabledTool") + ", Startbedingung " + jst("conditionTool") + ", loeschen " + jst("deleteTool") +
                     ", zuruecknehmen " + jst("restoreTool") + ", Client-Beschraenkung " + jst("restrictionTool") + ", Container-Filter " + jst("filterTool") +
                     (jnotes.Count > 0 ? " | " + string.Join(" | ", jnotes.ToArray()) : ""));
-                Log("Managed Software (acmp_msw_*): Dauerauftrag " + jst("mswJobTool") + ", Testauftrag " + jst("mswTestTool") + ", Abo " + jst("subscribeTool") +
+                Log("Managed Software (acmp_msw_*): Dauerauftrag " + jst("mswJobTool") + ", Testauftrag " + jst("mswTestTool") + ", Abo " + jst("subscribeTool") + ", Verteilungsring " + jst("mswRingTool") +
                     ", Einzelauftraege loeschen " + jst("manualDeleteTool") + ", wiederherstellen " + jst("manualRestoreTool"));
             }
             catch (Exception ex) { Log("Jobs schreiben: Vorpruefung fehlgeschlagen: " + ex.Message); }
@@ -680,7 +681,7 @@ static partial class AcmpMcp
                     "- Stammdaten lesen: acmp_get_contacts/_companies/_locations/_departments/_cost_centers/_contracts ; anlegen/aendern: acmp_create_*/acmp_update_* (contact/company/location/department)\n" +
                     "- Skript/Job auf einem Client: acmp_run_powershell bzw. acmp_enqueue_client_command\n" +
                     "- Dauerauftraege (Jobs an Containern): Liste mit Ziel-Container, Startbedingung als Text, Laeufen/Fehlern der letzten 7/30 Tage und Hinweisen acmp_jobs (onlyNotable=true nur auffaellige) ; Jobs eines Clients acmp_get_jobs ; einzelne Laeufe acmp_job_results ; Agentenplaner/Scanner acmp_agent_tasks ; abschalten/einschalten acmp_job_set_enabled ; Startbedingung eines Containers setzen acmp_job_set_condition ; Client-Beschraenkung eines Containers acmp_container_set_restriction ; Container-Filter lesen acmp_container_filter, setzen acmp_container_set_filter ; loeschen acmp_job_delete ; zuruecknehmen acmp_job_restore (alle erst dryRun=true, Vorschau dem Menschen zeigen, dann ausfuehren)\n" +
-                    "- Managed Software (Aagon MSW): Pakete/Abos/Versionen je Ring/Updates acmp_msw_packages (catalog=true auch nicht abonnierte) ; ein Paket mit Versionsverteilung, Clients mit Update, Jobs, Parametern acmp_msw_package ; Stand eines Clients acmp_msw_client ; Dauerauftrag an einem Container anlegen acmp_msw_job_create ; einmaliger Testauftrag an 1-5 Clients acmp_msw_test_install ; abonnieren acmp_msw_subscribe ; haengende Einzelauftraege loeschen acmp_job_delete (alle Schreib-Tools erst dryRun=true)\n" +
+                    "- Managed Software (Aagon MSW): Pakete/Abos/Versionen je Ring/Updates acmp_msw_packages (catalog=true auch nicht abonnierte) ; ein Paket mit Versionsverteilung, Clients mit Update, Jobs, Parametern acmp_msw_package ; Stand eines Clients acmp_msw_client ; Dauerauftrag an einem Container anlegen acmp_msw_job_create ; einmaliger Testauftrag an 1-5 Clients acmp_msw_test_install ; abonnieren acmp_msw_subscribe ; Version freigeben/Testring/zuruecknehmen/anhalten (Verteilungsring) und Download-Stand acmp_msw_ring - herunterladen kann nur der ACMP-Server ; haengende Einzelauftraege loeschen acmp_job_delete (alle Schreib-Tools erst dryRun=true)\n" +
                     "- Container: acmp_create_container/acmp_save_containers/acmp_delete_containers\n" +
                     "- Lizenzen/Einstellungen: acmp_get_licenses / acmp_get_app_settings / acmp_get_master_data_settings / acmp_get_custom_field_list\n" +
                     "- Schwachstellen/Updates/Inventar (DB-Reports): acmp_outdated_software / acmp_missing_updates / acmp_software_search\n" +
@@ -1783,6 +1784,23 @@ static partial class AcmpMcp
                 "Abonniert Managed-Software-Pakete wie der ACMP-Server beim Abonnieren in der Console (EXEC ap_ManagedSoftware_Subscribe). Herunterladen, Testring und Freigabe erledigt der ACMP-Server beim naechsten MSW-Abgleich " +
                 "(Ring-Konfiguration 'Default': automatisch). Abgekuendigte Pakete werden abgelehnt." + jw + " Ruecknahme (abbestellen): acmp_job_restore mit der Sicherung, solange kein Job und kein Kiosk-Eintrag das Paket nutzt.",
                 ms, null));
+            var mr = new JObject();
+            mr["package"] = Prop("string", "Pflicht: Paket-Id oder genauer/eindeutiger Name, z.B. 'TeamViewer 64-Bit'.");
+            mr["version"] = Prop("string", "Optional: Version wie in acmp_msw_package, z.B. '15.84.7.0' oder '15.84.7'. Standard: die neueste Version.");
+            mr["action"] = Prop("string", "Pflicht: release (freigeben, Ring 255, Uebergang automatisch), testring (Testring 1 oder 2, mit ring), withdraw (Freigabe zuruecknehmen: Ring 0, angehalten), hold (Uebergang anhalten, Ring bleibt), resume (Uebergang wieder automatisch).");
+            mr["ring"] = Prop("integer", "Nur bei action=testring: 1 oder 2.");
+            mr["auto"] = Prop("boolean", "Nur bei action=testring: true = danach automatisch weiter nach der Ring-Konfiguration (bei Verweildauer 0 sofort freigegeben). Standard false = bleibt im Testring.");
+            mr["force"] = Prop("boolean", "true = auch freigeben, solange die Dateien noch auf die Datei-Repositories verteilt werden (wird synchronisiert). Standard false.");
+            mr["dryRun"] = Prop("boolean", "true = nur pruefen und Vorschau zeigen (Stand, Ziel, welche Dauerauftraege die Version dann verteilen), nichts schreiben.");
+            mr["intent"] = Prop("string", "Was/warum (fuers Aktivitaetsprotokoll).");
+            tools.Add(Tool("acmp_msw_ring",
+                "Setzt den Verteilungsring einer heruntergeladenen Managed-Software-Version wie 'Verteilungsring wechseln' in der Console (SYS_TestRings: TestRing, TransitionMode, LastChangeDate; eine Zeile): " +
+                "freigeben (Ring 255), Testring 1/2, Freigabe zuruecknehmen, Uebergang anhalten/fortsetzen. FREIGEBEN IST EIN ROLLOUT: jeder aktive Dauerauftrag des Pakets mit passendem Ring verteilt die Version bei seiner naechsten Startbedingung - " +
+                "die Vorschau nennt die Jobs und Mitglieder; vorher das OK des Menschen. HERUNTERLADEN kann der MCP nicht (das macht der ACMP-Server mit dem Server-Job 'Managed Software Versionsdownload'; " +
+                "sofort nur in der Console unter Job-Monitor -> Server-Jobs). Ist die Version noch nicht geladen, sagt das Tool, ob sie in der Download-Warteschlange steht und wann der Server-Job zuletzt lief. " +
+                "Achtung Ring-Konfiguration: Versionen mit automatischem Uebergang laufen nach der Verweildauer weiter (bei Verweildauer 0 direkt nach dem Download freigegeben)." + jw +
+                " Ruecknahme: acmp_job_restore mit der Sicherung.",
+                mr, new[] { "package", "action" }));
 
             // ---------- Erweiterung 25.10.2026 (AcmpLueckenWrite.cs): Loeschen, Wartungsfenster, Sicherheitsprofile, Agentenplaner ----------
             string lwz = " Sicherung 'zustand' (alle betroffenen Zeilen vorher/nachher), Zuruecknehmen mit acmp_job_restore backup=<sicherung>, solange niemand die Zeilen inzwischen geaendert hat.";
