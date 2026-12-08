@@ -6,7 +6,7 @@
 
 [![Getestet mit ACMP 6.9 und 6.10](https://img.shields.io/badge/getestet%20mit-ACMP%206.9%20%7C%206.10-0067b8)](#kompatibilität)
 [![MCP Streamable HTTP](https://img.shields.io/badge/MCP-Streamable%20HTTP-6f42c1)](https://modelcontextprotocol.io/)
-[![180 Tools](https://img.shields.io/badge/Tools-180-2ea44f)](#tools)
+[![180 Tools](https://img.shields.io/badge/Tools-181-2ea44f)](#tools)
 [![Aktivitätsprotokoll und Notbremse](https://img.shields.io/badge/Protokoll-Notbremse-e36209)](#weboberfläche)
 <br>
 [![Windows Server](https://img.shields.io/badge/Plattform-Windows%20Server-0078d4)](#kompatibilität)
@@ -179,7 +179,7 @@ Bis Version 1 landeten Schreib-, Ausführ- und Löschbefehle als Antrag auf eine
 
 ## Tools
 
-180 Tools in 12 Bereichen, dazu eure eigenen DB-Tools ([unten](#eigene-db-tools)). Ein Klick auf einen Bereich zeigt alle Tools mit ihrer Wirkung:
+181 Tools in 12 Bereichen, dazu eure eigenen DB-Tools ([unten](#eigene-db-tools)). Ein Klick auf einen Bereich zeigt alle Tools mit ihrer Wirkung:
 
 🟢 liest · 🟡 schreibt (wirkt sofort, steht im Protokoll) · 🔴 führt aus oder löscht (kritisch). 🟡 und 🔴 sperrt die Notbremse.
 
@@ -260,18 +260,19 @@ Der Fehler-Stopp hält ein Update im Testring an, wenn es auf einem Testrechner 
 </details>
 
 <details>
-<summary><b>Managed Software</b> · 6 Tools · Abos, Versionen je Ring, Verteilung in der Flotte, Testinstallation</summary>
+<summary><b>Managed Software</b> · 7 Tools · Abos, Versionen je Ring freigeben, Verteilung in der Flotte, Testinstallation</summary>
 
 | | Tool | Zweck |
 |---|---|---|
 | 🟢 | `acmp_msw_packages` *(DB)* | abonnierte Pakete (oder der ganze Katalog) mit neuester und freigegebener Version, Clients mit dem Paket und mit offenem Update, Daueraufträgen |
 | 🟢 | `acmp_msw_package` *(DB)* | ein Paket im Detail: Versionen je Verteilungsring, Versionsverteilung in der Flotte, Daueraufträge, Parameter |
 | 🟢 | `acmp_msw_client` *(DB)* | Managed-Software-Stand eines Clients mit den letzten Läufen |
-| 🟡 | `acmp_msw_subscribe` *(JW)* | Pakete abonnieren wie in der Konsole; Herunterladen und Freigabe erledigt der ACMP-Server |
+| 🟡 | `acmp_msw_subscribe` *(JW)* | Pakete abonnieren wie in der Konsole; Herunterladen erledigt der ACMP-Server |
+| 🔴 | `acmp_msw_ring` *(JW)* | Verteilungsring einer heruntergeladenen Version setzen wie „Verteilungsring wechseln“: freigeben, Testring 1/2, Freigabe zurücknehmen, Übergang anhalten oder fortsetzen; die Vorschau nennt die Daueraufträge, die danach verteilen |
 | 🔴 | `acmp_msw_job_create` *(JW)* | Dauerauftrag für ein Paket an einem Container anlegen (installieren/aktualisieren oder nur aktualisieren) |
 | 🔴 | `acmp_msw_test_install` *(JW)* | Paket einmalig an 1–5 Clients geben wie „Managed Software zuweisen“, z. B. für einen Test |
 
-Die Public API kann Managed Software nicht verteilen. Die Schreib-Tools gehören zum Job-Writer und brauchen zusätzlich `grant-msw-writer.sql`. Den sofortigen Anstoß an die Agents kann der MCP nicht auslösen: Ein Agent holt den Auftrag bei seiner nächsten Job-Abfrage.
+Die Public API kann Managed Software nicht verteilen. Die Schreib-Tools gehören zum Job-Writer und brauchen zusätzlich `grant-msw-writer.sql`. Den sofortigen Anstoß an die Agents kann der MCP nicht auslösen: Ein Agent holt den Auftrag bei seiner nächsten Job-Abfrage. Versionen herunterladen kann nur der ACMP-Server (Server-Job „Managed Software Versionsdownload“, sofort nur in der Konsole); `acmp_msw_package` und `acmp_msw_ring` zeigen, ob eine Version noch in der Download-Warteschlange steht.
 
 </details>
 
