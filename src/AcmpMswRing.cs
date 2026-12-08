@@ -4,7 +4,7 @@
 //
 // Wie ACMP das macht (Untersuchung 08.12.2026, ACMP 6.10, DB und Server-Module):
 //  - HERUNTERLADEN macht nur der ACMP-Server: Server-Job "Managed Software Versionsdownload" (TManagedSoftwarePackageDownloadJobAction,
-//    geplant, bei uns taeglich zur selben Zeit wie das Katalog-Update). Er laedt, was VW_ManagedSoftware_PackageDownloadInfo nennt
+//    geplant, standardmaessig taeglich zur selben Zeit wie das Katalog-Update). Er laedt, was VW_ManagedSoftware_PackageDownloadInfo nennt
 //    (neueste Version je abonniertem Paket, die noch nicht geladen ist), legt die Dateien ab und ruft ap_ManagedSoftware_UpdateTestRingItemState:
 //    erst dann gibt es die Zeile in SYS_TestRings (Id = RevisionId, ItemKind 59, TestRing 0, TransitionMode 1, ItemState 1/2).
 //    Die Console stoesst den Download ueber ihr eigenes Server-Protokoll an (EnqueueServerJob in Aagon.JobManagement.Commands); das ist
@@ -14,8 +14,7 @@
 //    verteilt die hoechste Version mit TestRing >= r (af_ManagedSoftware_GetHighestReleasedVersion, VW_CLT_SW_ManagedSoftware
 //    .ReleasedUpdateAvailable) - die Wirkung ist sofort da, ohne weiteren Server-Lauf. Die Ring-Konfiguration (SYS_Config ->
 //    ManagedSoftwareConfig/TestRingCollections) schiebt Versionen mit TransitionMode 1 nach der Verweildauer automatisch weiter
-//    (bei uns "Default": alle Ringe automatisch, Verweildauer 0 -> freigegeben direkt nach dem Download, belegt an TeamViewer 15.84.6:
-//    Download fertig 07:38:58, Ring 255 um 07:39:04).
+//    (z. B. alle Ringe automatisch mit Verweildauer 0 -> freigegeben wenige Sekunden nach dem Download).
 //  - Das Tool schreibt wie "Verteilungsring wechseln" bei Windows-Updates (Mitschnitt 23.10.2026, AcmpWumRings.cs): nur TestRing,
 //    TransitionMode und LastChangeDate; ItemState und CollectionName bleiben. Fuer MSW gibt es noch keinen eigenen Console-Mitschnitt
 //    (Server-Module: Aagon.ManagedSoftware.Version.TestRingMoveDecorator / ItemSaver.TestRingMappingDecorator, gleiche Tabelle).
